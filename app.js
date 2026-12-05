@@ -4,7 +4,7 @@
    budget, dashboard notes, settings) are docs in "lists" with kind:"home" (v2's Lists page hides any list with a kind).
    Pre-K Planner docs (kind:"prek", id prek_…) are dropped on load and never shown or written here. */
 (function(){'use strict';
-var VERSION='3.1.0';
+var VERSION='3.1.1';
 var API=window.PLANNER_API_OVERRIDE||'https://script.google.com/macros/s/AKfycby2K77ahxWPKILsKQNSUwa199QUB7uymfJbCbZUT9eRmwBT-8f6wZW-WVovfLPS7cZ4bQ/exec';
 var COLS=['groceries','meals','todos','events','reminders','brain','bills','lists','kids'];
 var LSDB='h3db',LSOUT='h3out',LSUI='h3ui';
@@ -599,6 +599,18 @@ var AISLEKW={produce:'apple banana grape berry berries strawberr lettuce salad s
  frozen:'frozen ice pizza waffle nugget fries tater popsicle',snacks:'chip cracker cookie snack candy soda juice water pop gatorade goldfish pretzel popcorn bar drink',
  house:'paper towel toilet trash bag detergent soap dish foil wrap napkin clean bleach sponge battery batteries laundry dryer',care:'shampoo conditioner toothpaste toothbrush deodorant lotion razor tampon pad floss vitamin medicine tylenol advil band',kids:'diaper wipe formula pull-up pullup baby'};
 function guessAisle(item){var s=' '+String(item||'').toLowerCase()+' ',best='';Object.keys(AISLEKW).forEach(function(k){if(best)return;AISLEKW[k].split(' ').some(function(w){if(w&&s.indexOf(w)>=0){best=k;return true;}return false;});});return best||'other';}
+/* aisle colors (v3.1.1): soft pastel per grocery aisle; her picks live in settings (cfg().aisleCol, keyed by aisle id) */
+var AISLEDEF={produce:'#CFE5C6',dairy:'#C6E2F5',meat:'#F7C6BA',bakery:'#EEDDC4',pantry:'#FCE3A3',frozen:'#B8E2E6',snacks:'#FBD3AE',house:'#E2D2F4',care:'#F6C6DA',kids:'#DDEBB8',other:'#E5E1D8'};
+var AISLEN={};AISLES.forEach(function(a){AISLEN[a[0]]=a[1];});
+function aisleC(k){var mine=(cfg().aisleCol||{})[k];return mine||AISLEDEF[k]||AISLEDEF.other;}
+function aisleVars(k){var c=aisleC(k),d=deepen(c),rw=rowColor(c);for(var i=0;i<10&&contrast(d,rw)<4.7;i++)d=mix(d,'#1E1A30',.1);return vars({c:c,d:d});}
+function aisleHead(k){return '<div class="grp rgrp" style="'+aisleVars(k)+'"><span class="rname"><i></i>'+esc(AISLEN[k]||k)+'</span><button class="rcol" data-aislecol="'+esc(k)+'" aria-label="Change the color of '+esc(AISLEN[k]||k)+'" title="Aisle color">'+ic('palette')+'</button></div>';}
+function aisleColOpen(k){var cur=aisleC(k),mine=(cfg().aisleCol||{})[k],n=AISLEN[k]||k;
+ var h='<p class="hint">Pick a color for '+esc(n)+'. Its title and items change together.</p><div class="czpal">'+SWATCH.map(function(c){return '<button class="swb'+(cur.toUpperCase()===c.toUpperCase()?' on':'')+'" style="background:'+c+'" data-aisleset="'+esc(k)+'|'+c+'" aria-label="'+c+'"></button>';}).join('')+
+  '<label class="anyc" title="Any color"><input type="color" value="'+esc(cur)+'" data-aisleany="'+esc(k)+'"><span>Any color</span></label>'+(mine?'<button class="ghost sm" data-aisleset="'+esc(k)+'|">Default</button>':'')+'</div>'+
+  '<div class="rprev" style="'+aisleVars(k)+'">'+aisleHead(k).replace(/<button[\s\S]*<\/button>/,'')+row({title:'This is how '+n.replace(/^\S+\s/,'')+' items look',check:false,checkVal:'',cls:'rrow',attr:'style="'+aisleVars(k)+'"',meta:''})+'</div>';
+ openForm({sec:SM.meals,title:'Aisle color',fields:[],values:{},top:h,noCancel:true,focus:false,onSave:function(){},ok:'Done'});}
+function aisleColSet(k,c){var m=clone(cfg().aisleCol||{});if(c)m[k]=c;else delete m[k];setCfg({aisleCol:Object.keys(m).length?m:undefined},true);aisleColOpen(k);rerender();}
 function mealFor(ds){for(var i=0;i<DB.meals.length;i++)if(DB.meals[i].date===ds)return DB.meals[i];return null;}
 function ideasDoc(){var d=find('lists','meal-ideas');return d?clone(d):{id:'meal-ideas',kind:'meals',name:'Meal ideas',emoji:'🍲',color:'oat',items:[]};}
 function ingrList(s){return String(s||'').split(/\n|,/).map(function(x){return x.trim();}).filter(Boolean);}
@@ -628,9 +640,9 @@ function planView(){var w=monday(addDays(today(),(UI.mealWk||0)*7)),td=today(),I
  return h;}
 function grocView(){var g=DB.groceries.slice().sort(function(a,b){return (a.created||0)-(b.created||0);}),open=g.filter(function(x){return !x.got;}),got=g.filter(function(x){return x.got;}),h=quickAddHtml('groc','Add an item… “2 milk” works');
  if(!g.length)return h+emptyHtml('Your list is empty','Add milk, eggs, coffee… they sort themselves by aisle.');
- AISLES.forEach(function(a){var items=open.filter(function(x){return (x.aisle||guessAisle(x.item))===a[0];});if(items.length)h+=grp(a[1])+items.map(grocRow).join('');});
+ AISLES.forEach(function(a){var items=open.filter(function(x){return (x.aisle||guessAisle(x.item))===a[0];});if(items.length)h+='<div class="rblk">'+aisleHead(a[0])+items.map(grocRow).join('')+'</div>';});
  if(got.length)h+=grp('✓ In the cart')+got.map(grocRow).join('')+'<div class="bar"><button class="ghost" data-act="cleargot">Clear checked items ('+got.length+')</button></div>';return h;}
-function grocRow(x){return row({title:x.item,check:!!x.got,checkVal:'groceries:'+x.id,checkAttr:'got',done:x.got,attr:'data-open="groceries:'+x.id+'"',tags:[x.qty&&x.qty!=='1'?'×'+x.qty:'',x.gf?{t:'GF',cls:'gf'}:''],meta:x.note||''});}
+function grocRow(x){var ak=x.aisle||guessAisle(x.item);return row({title:x.item,check:!!x.got,checkVal:'groceries:'+x.id,checkAttr:'got',done:x.got,cls:x.got?'':'rrow',attr:'data-open="groceries:'+x.id+'"'+(x.got?'':' style="'+aisleVars(ak)+'"'),tags:[x.qty&&x.qty!=='1'?'×'+x.qty:'',x.gf?{t:'GF',cls:'gf'}:''],meta:x.note||''});}
 function editGrocery(g){var isNew=!g;g=g||{};openForm({sec:SM.meals,title:isNew?'Add a grocery item':'Edit grocery item',values:Object.assign({qty:'1'},g,{aisle:g.aisle||(g.item?guessAisle(g.item):''),gf:!!g.gf}),fields:[
   {k:'item',l:'Item',req:1,ph:'Milk'},{k:'qty',l:'How many?',half:1,ph:'1'},{k:'aisle',l:'Aisle',t:'select',opts:AISLES,half:1,blank:'Guess for me'},{k:'gf',l:'Gluten-free only',t:'check'},{k:'note',l:'Note',opt:1,ph:'Brand, size…'}],
   onSave:function(v){v.gf=!!v.gf;if(!v.aisle)v.aisle=guessAisle(v.item);save('groceries',Object.assign({got:false},g,v));toast(isNew?'Added to groceries ✓':'Updated ✓');},
@@ -1430,6 +1442,8 @@ document.addEventListener('click',function(e){var t=e.target,el;if(!t.closest)re
  if((el=t.closest('[data-mealclear]'))){var wk2=el.getAttribute('data-mealclear'),gone=[];for(var q=0;q<7;q++){var m2=mealFor(addDays(wk2,q));if(m2){gone.push(clone(m2));remove('meals',m2.id,true);}}render();
   if(gone.length)toast('Cleared the week',function(){gone.forEach(function(m){save('meals',m,true);});render();});return;}
  /* cleaning room colors */
+ if((el=t.closest('[data-aislecol]'))){e.stopPropagation();aisleColOpen(el.getAttribute('data-aislecol'));return;}
+ if((el=t.closest('[data-aisleset]'))){var as=el.getAttribute('data-aisleset'),ai=as.lastIndexOf('|');aisleColSet(as.slice(0,ai),as.slice(ai+1));return;}
  if((el=t.closest('[data-roomcol]'))){e.stopPropagation();roomColOpen(el.getAttribute('data-roomcol'));return;}
  if((el=t.closest('[data-roomset]'))){var rs=el.getAttribute('data-roomset'),ri=rs.lastIndexOf('|');roomColSet(rs.slice(0,ri),rs.slice(ri+1));return;}
  /* generic */
@@ -1472,7 +1486,7 @@ document.addEventListener('keydown',function(e){var t=e.target;
  if((e.key==='Enter'||e.key===' ')&&t.matches&&t.matches('.row[role=button],.sticky[role=button]')){e.preventDefault();t.click();return;}
  if(e.key==='Enter'&&FORM&&t.matches&&t.matches('.sh-b input[type=text],.sh-b input[type=date],.sh-b input[type=time]')&&!FORM.cz&&!FORM.bell){e.preventDefault();saveForm();}
  if(e.key==='Enter'&&FORM&&FORM.bell&&t.id==='r_text'){e.preventDefault();addRemFromBell();}});
-document.addEventListener('change',function(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute('data-roomany')){var c=pastel(t.value.toUpperCase());if(lum(c)<.5)c=mix(c,'#FFFFFF',.4);roomColSet(t.getAttribute('data-roomany'),c);}});
+document.addEventListener('change',function(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute('data-aisleany')){var c2=pastel(t.value.toUpperCase());if(lum(c2)<.5)c2=mix(c2,'#FFFFFF',.4);aisleColSet(t.getAttribute('data-aisleany'),c2);return;}if(t&&t.getAttribute&&t.getAttribute('data-roomany')){var c=pastel(t.value.toUpperCase());if(lum(c)<.5)c=mix(c,'#FFFFFF',.4);roomColSet(t.getAttribute('data-roomany'),c);}});
 document.addEventListener('change',function(e){var t=e.target;if(!t||!t.classList)return;
  if(t.classList.contains('din')){var ds=t.getAttribute('data-din'),v=t.value.trim(),me=mealFor(ds);if((me&&me.dinner)===v||(!me&&!v))return;setDinner(ds,v);var r=t.closest('.drow');if(r){var mk=r.querySelector('[data-made]');if(mk)mk.disabled=!v;}return;}
  if(t.getAttribute&&t.getAttribute('data-gremind')!=null){var k=t.getAttribute('data-gremind');gSetRemind(k,t.value);if(t.value)remNudge(t.value);else toast('Reminder off');return;}
